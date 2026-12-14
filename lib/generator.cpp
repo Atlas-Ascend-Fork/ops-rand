@@ -80,7 +80,8 @@ aclrandStatus_t aclrandCreateGenerator(aclrandGenerator_t *generator, aclrandRng
     }
     g->seed = 0;
     g->rng_type = static_cast<int>(rng_type);
-    g->offset = 0;
+    g->offsetLow = 0;
+    g->offsetHigh = 0;
     g->stream_id = 0;
     *generator = reinterpret_cast<aclrandGenerator_t>(g);
     return ACLRAND_STATUS_SUCCESS;
@@ -100,7 +101,8 @@ aclrandStatus_t aclrandSetGeneratorOffset(aclrandGenerator_t generator, size_t o
         return ACLRAND_STATUS_NOT_INITIALIZED;
     }
     opsrand::Generator *g = reinterpret_cast<opsrand::Generator*>(generator);
-    g->offset = offset;
+    g->offsetLow = offset;
+    g->offsetHigh = 0;
     return ACLRAND_STATUS_SUCCESS;
 }
 
@@ -137,8 +139,8 @@ aclrandStatus_t aclrandGenerateUniform(aclrandGenerator_t generator, float *outp
     switch (g->rng_type) {
         case ACLRAND_RNG_PSEUDO_DEFAULT:
         case ACLRAND_RNG_PSEUDO_PHILOX4_32_10:
-            ret = _aclrandStatelessRandomUniformV2(
-                g->seed, g->offset, ALG_PHILOX, output, n, ACL_FLOAT, g->stream_id);
+            ret = opsrand::GenerateUniformWithCounter(
+                g->seed, g->offsetLow, g->offsetHigh, ALG_PHILOX, output, n, ACL_FLOAT, g->stream_id);
             break;
         default:
             return ACLRAND_STATUS_TYPE_ERROR;
@@ -156,7 +158,11 @@ aclrandStatus_t aclrandGenerateUniform(aclrandGenerator_t generator, float *outp
     if (usageRet != ACL_SUCCESS) {
         return toAclrandStatus(usageRet);
     }
-    g->offset += consumed;
+    const uint64_t previousOffsetLow = g->offsetLow;
+    g->offsetLow += consumed;
+    if (g->offsetLow < previousOffsetLow) {
+        ++g->offsetHigh;
+    }
 
     return ACLRAND_STATUS_SUCCESS;
 }

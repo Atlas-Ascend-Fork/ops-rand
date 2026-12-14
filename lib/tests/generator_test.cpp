@@ -16,6 +16,7 @@
 #include "generator_test.h"
 #include "cann_ops_rand.h"
 #include <iostream>
+#include <limits>
 
 namespace GeneratorTest {
 
@@ -367,6 +368,46 @@ void test_generate_uniform_advances_offset(aclrtStream stream, OpsRandTest::Test
     TEST_CASE_PASS(stats, "test_generate_uniform_advances_offset");
 }
 
+void test_generate_uniform_carries_offset(aclrtStream stream, OpsRandTest::TestStats& stats)
+{
+    TEST_CASE_BEGIN("test_generate_uniform_carries_offset");
+
+    constexpr size_t n = 64;
+    constexpr uint64_t seed = 12345;
+    // Each Philox counter yields four values. The first call reaches the wrap point exactly.
+    constexpr size_t offset = std::numeric_limits<size_t>::max() - (n / 4 - 1);
+    float first[n];
+    float second[n];
+    float single[2 * n];
+
+    aclrandGenerator_t generator = nullptr;
+    TEST_ASSERT(stats,
+        aclrandCreateGenerator(&generator, ACLRAND_RNG_PSEUDO_DEFAULT) == ACLRAND_STATUS_SUCCESS,
+        "aclrandCreateGenerator failed");
+    TEST_ASSERT(stats, aclrandSetGeneratorStream(generator, stream) == ACLRAND_STATUS_SUCCESS,
+        "aclrandSetGeneratorStream failed");
+    TEST_ASSERT(stats, aclrandSetGeneratorSeed(generator, seed) == ACLRAND_STATUS_SUCCESS,
+        "aclrandSetGeneratorSeed failed");
+    TEST_ASSERT(stats, aclrandSetGeneratorOffset(generator, offset) == ACLRAND_STATUS_SUCCESS,
+        "aclrandSetGeneratorOffset failed");
+    TEST_ASSERT(stats, aclrandGenerateUniform(generator, first, n) == ACLRAND_STATUS_SUCCESS,
+        "first aclrandGenerateUniform failed");
+    TEST_ASSERT(stats, aclrandGenerateUniform(generator, second, n) == ACLRAND_STATUS_SUCCESS,
+        "second aclrandGenerateUniform failed");
+
+    TEST_ASSERT(stats, aclrandSetGeneratorOffset(generator, offset) == ACLRAND_STATUS_SUCCESS,
+        "aclrandSetGeneratorOffset failed to reset the counter");
+    TEST_ASSERT(stats, aclrandGenerateUniform(generator, single, 2 * n) == ACLRAND_STATUS_SUCCESS,
+        "single 2n aclrandGenerateUniform failed");
+    TEST_ASSERT(stats, aclrandDestroyGenerator(generator) == ACLRAND_STATUS_SUCCESS,
+        "aclrandDestroyGenerator failed");
+
+    TEST_ASSERT_ARRAY_EQ(stats, first, single, n, "reset offset did not clear the counter high half");
+    TEST_ASSERT_ARRAY_EQ(stats, second, single + n, n, "offset carry did not match the contiguous sequence");
+
+    TEST_CASE_PASS(stats, "test_generate_uniform_carries_offset");
+}
+
 void run_all_tests(aclrtStream stream, OpsRandTest::TestStats& stats)
 {
     test_create_generator(stream, stats);
@@ -380,6 +421,7 @@ void run_all_tests(aclrtStream stream, OpsRandTest::TestStats& stats)
     test_generate_uniform_reproducibility(stream, stats);
     test_generate_uniform_unsupported_rng(stream, stats);
     test_generate_uniform_advances_offset(stream, stats);
+    test_generate_uniform_carries_offset(stream, stats);
 }
 
 } // namespace GeneratorTest

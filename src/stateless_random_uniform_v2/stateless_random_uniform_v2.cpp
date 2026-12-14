@@ -148,21 +148,22 @@ aclError CalcTilingData(
 /**
  * @brief Pack seed and offset into tiling data structure
  * @param seed Random seed value
- * @param offset Random offset value
+ * @param offsetLow Low 64 bits of the Philox counter
+ * @param offsetHigh High 64 bits of the Philox counter
  * @param alg Algorithm identifier
  * @param tilingKey Tiling key for data type
  * @param tilingData Output: tiling data with packed values
  */
 void PackSeedAndOffset(
-    uint64_t seed, uint64_t offset, int32_t alg, uint32_t tilingKey, StatelessRandomUniformV2TilingData& tilingData)
+    uint64_t seed, uint64_t offsetLow, uint64_t offsetHigh, int32_t alg, uint32_t tilingKey,
+    StatelessRandomUniformV2TilingData& tilingData)
 {
     tilingData.alg = alg;
     tilingData.tilingKey = tilingKey;
-    // Philox算法使用128位counter(4×32位)，offset仅64位，高64位填0
-    tilingData.counter[0] = static_cast<uint32_t>(offset);
-    tilingData.counter[1] = static_cast<uint32_t>(offset >> UINT32_BITS);
-    tilingData.counter[2] = 0; // 2：数组下标
-    tilingData.counter[3] = 0; // 3：数组下标
+    tilingData.counter[0] = static_cast<uint32_t>(offsetLow);
+    tilingData.counter[1] = static_cast<uint32_t>(offsetLow >> UINT32_BITS);
+    tilingData.counter[2] = static_cast<uint32_t>(offsetHigh);
+    tilingData.counter[3] = static_cast<uint32_t>(offsetHigh >> UINT32_BITS);
     tilingData.key[0] = static_cast<uint32_t>(seed);
     tilingData.key[1] = static_cast<uint32_t>(seed >> UINT32_BITS);
 }
@@ -190,6 +191,13 @@ extern "C" __global__ __aicore__ void stateless_random_uniform_v2(
 
 extern "C" aclError _aclrandStatelessRandomUniformV2(
     uint64_t seed, uint64_t offset, int32_t alg, void* output, uint64_t n, aclDataType dtype, aclrtStream stream)
+{
+    return opsrand::GenerateUniformWithCounter(seed, offset, 0, alg, output, n, dtype, stream);
+}
+
+aclError opsrand::GenerateUniformWithCounter(
+    uint64_t seed, uint64_t offsetLow, uint64_t offsetHigh, int32_t alg, void* output, uint64_t n,
+    aclDataType dtype, aclrtStream stream)
 {
     // 1. Parameter validation
     if (output == nullptr || n == 0) {
@@ -229,7 +237,7 @@ extern "C" aclError _aclrandStatelessRandomUniformV2(
         aclrtFree(devOut);
         return ret;
     }
-    PackSeedAndOffset(seed, offset, alg, tilingKey, tilingData);
+    PackSeedAndOffset(seed, offsetLow, offsetHigh, alg, tilingKey, tilingData);
 
     // 5. Launch kernel
     stateless_random_uniform_v2<<<tilingData.blockNum, nullptr, stream>>>(

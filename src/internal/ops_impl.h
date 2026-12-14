@@ -81,4 +81,11 @@ aclError _aclrandStatelessRandomUniformV2CounterUsage(uint64_t n, aclDataType dt
 
 #ifdef __cplusplus
 }
+
+namespace opsrand {
+// The stateful generator can advance into the high half of the Philox counter.
+aclError GenerateUniformWithCounter(
+    uint64_t seed, uint64_t offsetLow, uint64_t offsetHigh, int32_t alg, void* output, uint64_t n,
+    aclDataType dtype, aclrtStream stream);
+} // namespace opsrand
 #endif

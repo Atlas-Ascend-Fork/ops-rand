@@ -27,7 +27,8 @@ namespace opsrand {
 struct Generator {
     uint64_t seed;
     int rng_type;
-    size_t offset;
+    uint64_t offsetLow;
+    uint64_t offsetHigh;
     aclrtStream stream_id;
 };
 
